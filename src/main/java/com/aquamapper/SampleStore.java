@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -30,7 +31,8 @@ class SampleStore {
         rs.getObject("id", UUID.class), rs.getObject("session_id", UUID.class), rs.getString("cell"),
         rs.getObject("captured_at", OffsetDateTime.class).toInstant(),
         rs.getObject("ph", Double.class), rs.getObject("turbidity", Double.class),
-        rs.getObject("temperature", Double.class), rs.getString("source"));
+        rs.getObject("temperature", Double.class), rs.getString("source"),
+        rs.getObject("ph_adc_mv", Double.class), rs.getObject("turbidity_adc_mv", Double.class));
 
     enum Metric {
         PH("ph"), TURBIDITY("turbidity"), TEMPERATURE("temperature");
@@ -49,9 +51,9 @@ class SampleStore {
     }
 
     record Session(UUID id, String name, Instant createdAt) {}
-    record Reading(Double ph, Double turbidity, Double temperature) {}
+    record Reading(Double ph, Double turbidity, Double temperature, Double phMv, Double turbidityMv) {}
     record Sample(UUID id, UUID sessionId, String cell, Instant capturedAt, Double ph,
-                  Double turbidity, Double temperature, String source) {}
+                  Double turbidity, Double temperature, String source, Double phMv, Double turbidityMv) {}
     record Cell(String cell, Double mean, long readings, long samples) {}
     record Summary(List<Cell> cells, Double min, Double max) {}
     record MapKey(UUID session, Metric metric, long revision) {}
@@ -72,18 +74,21 @@ class SampleStore {
 
     private final JdbcTemplate db;
     private final TransactionTemplate transactions;
+    private final String source;
     private final Cache<MapKey, Summary> summaries = Caffeine.newBuilder()
         .maximumSize(250).expireAfterWrite(Duration.ofMinutes(1)).build();
 
-    SampleStore(JdbcTemplate db, TransactionTemplate transactions) {
+    SampleStore(JdbcTemplate db, TransactionTemplate transactions,
+                @Value("${aquamapper.source:SIMULATION}") String source) {
         this.db = db;
         this.transactions = transactions;
+        this.source = source;
     }
 
     List<Session> sessions() {
-        return db.query("SELECT id, name, created_at FROM sampling_sessions ORDER BY created_at DESC, id",
+        return db.query("SELECT id, name, created_at FROM sampling_sessions WHERE source = ? ORDER BY created_at DESC, id",
             (rs, row) -> new Session(rs.getObject(1, UUID.class), rs.getString(2),
-                rs.getObject(3, OffsetDateTime.class).toInstant()));
+                rs.getObject(3, OffsetDateTime.class).toInstant()), source);
     }
 
     Session createSession(String name) {
@@ -92,8 +97,8 @@ class SampleStore {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter a session name of 1 to 60 characters.");
         }
         Session session = new Session(UUID.randomUUID(), clean, Instant.now());
-        db.update("INSERT INTO sampling_sessions (id, name, created_at) VALUES (?, ?, ?)",
-            session.id(), session.name(), utc(session.createdAt()));
+        db.update("INSERT INTO sampling_sessions (id, name, created_at, source) VALUES (?, ?, ?, ?)",
+            session.id(), session.name(), utc(session.createdAt()), source);
         return session;
     }
 
@@ -102,21 +107,21 @@ class SampleStore {
     }
 
     private long revision(UUID id) {
-        return db.query("SELECT revision FROM sampling_sessions WHERE id = ?", (rs, row) -> rs.getLong(1), id)
+        return db.query("SELECT revision FROM sampling_sessions WHERE id = ? AND source = ?", (rs, row) -> rs.getLong(1), id, source)
             .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Session not found."));
     }
 
     Sample find(UUID id) {
-        return db.query("SELECT * FROM samples WHERE id = ?", SAMPLE_ROW, id).stream().findFirst().orElse(null);
+        return db.query("SELECT * FROM samples WHERE id = ? AND source = ?", SAMPLE_ROW, id, source).stream().findFirst().orElse(null);
     }
 
     void save(Sample sample) {
         transactions.executeWithoutResult(status -> {
             db.update("""
-                INSERT INTO samples (id, session_id, cell, captured_at, ph, turbidity, temperature, source)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO samples (id, session_id, cell, captured_at, ph, turbidity, temperature, source, ph_adc_mv, turbidity_adc_mv)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, sample.id(), sample.sessionId(), sample.cell(), utc(sample.capturedAt()),
-                sample.ph(), sample.turbidity(), sample.temperature(), sample.source());
+                sample.ph(), sample.turbidity(), sample.temperature(), sample.source(), sample.phMv(), sample.turbidityMv());
             db.update("UPDATE sampling_sessions SET revision = revision + 1 WHERE id = ?", sample.sessionId());
         });
         summaries.asMap().keySet().removeIf(key -> key.session().equals(sample.sessionId()));

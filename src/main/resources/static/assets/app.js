@@ -93,6 +93,13 @@ function renderState(next) {
     get('last-reading').textContent = next.lastReadingAt
         ? 'Last reading: ' + timestamp.format(new Date(next.lastReadingAt))
         : 'Waiting for first reading.';
+    if (get('ph-mv')) {
+        for (const [field, id] of [['phMv', 'ph-mv'], ['turbidityMv', 'turbidity-mv']]) {
+            const mv = next.connected ? next.reading?.[field] : null;
+            get(id).textContent = Number.isFinite(mv) ? Math.round(mv) + ' mV' : '—';
+        }
+        get('driver-status').textContent = !next.connected ? 'Disconnected' : next.driveEnabled ? 'Enabled' : 'Disabled';
+    }
     if (!settingsDirty && next.faults) {
         Object.entries(next.faults).forEach(([name, enabled]) => {
             get('simulate').elements[name].checked = enabled;
@@ -105,15 +112,18 @@ function updateControls() {
     const capturing = state?.capture?.status === 'PENDING' || captureStarting || Boolean(captureId);
     const connected = state?.connected === true;
     const direction = gesture?.direction || state?.direction;
-    get('motion-state').textContent = !connected ? 'Disconnected' : capturing ? 'Capturing' : direction ? 'Moving' : 'Stopped';
+    const moving = Boolean(direction || state?.moving);
+    const driveEnabled = state?.driveEnabled === true;
+    get('motion-state').textContent = !connected ? 'Disconnected' : capturing ? 'Capturing'
+        : moving ? 'Moving' : driveEnabled ? 'Stopped' : 'Motors locked';
     for (const button of select('[data-direction]')) {
-        button.disabled = !isOperator || !connected || capturing;
+        button.disabled = !isOperator || !connected || !driveEnabled || capturing;
         button.classList.toggle('active', direction === button.dataset.direction && connected);
     }
     get('stop').disabled = !isOperator || !connected;
-    get('power').disabled = !isOperator || !connected || capturing || Boolean(direction);
-    const readingsAvailable = Object.values(state?.reading ?? {}).some(Number.isFinite);
-    get('capture').disabled = !isOperator || !connected || capturing || Boolean(direction) ||
+    get('power').disabled = !isOperator || !connected || !driveEnabled || capturing || moving;
+    const readingsAvailable = Object.keys(metrics).some(metric => Number.isFinite(state?.reading?.[metric]));
+    get('capture').disabled = !isOperator || !connected || capturing || moving ||
         !session || !point || !readingsAvailable;
     get('cancel').hidden = !isOperator || !captureId;
     get('cancel').disabled = captureStarting;
@@ -303,7 +313,7 @@ async function poll() {
         lastVersion = next.sampleVersion;
     } catch {
         stopGesture();
-        renderState({ ...state, connected: false, direction: null });
+        renderState({ ...state, connected: false, direction: null, moving: false, driveEnabled: false });
     } finally {
         setTimeout(poll, 420);
     }
@@ -457,8 +467,8 @@ get('previous').addEventListener('click', () => { page--; refreshLog(); });
 get('next').addEventListener('click', () => { page++; refreshLog(); });
 get('point-filter').append(...cells.map(cell => new Option(cell, cell)));
 
-get('simulate').addEventListener('change', () => { settingsDirty = true; });
-get('simulate').addEventListener('submit', async event => {
+get('simulate')?.addEventListener('change', () => { settingsDirty = true; });
+get('simulate')?.addEventListener('submit', async event => {
     event.preventDefault();
     const form = event.target;
     const data = {};

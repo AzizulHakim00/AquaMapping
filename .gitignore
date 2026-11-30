@@ -8,3 +8,4 @@ data/
 *.key
 .env
 __pycache__/
+firmware/AquaMapper/secrets.h

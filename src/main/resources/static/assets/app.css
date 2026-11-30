@@ -181,3 +181,7 @@ fieldset button { margin-top: .55rem; }
     .grid-footer { gap: .4rem; }
     .legend { font-size: .75rem; }
 }
+
+.diagnostics { display: grid; grid-template-columns: auto 1fr; gap: .45rem 1rem; }
+.diagnostics dt { color: var(--muted); }
+.diagnostics dd { margin: 0; font-variant-numeric: tabular-nums; }

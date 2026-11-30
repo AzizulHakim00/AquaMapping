@@ -1,6 +1,6 @@
 # AquaMapper
 
-A local web app for operating a simulated water-sampling boat and mapping pH, relative turbidity, and temperature at nine predefined sampling points. The app implements the dark graphite and cyan design for desktop and phone layouts.
+A local web app for operating AquaMapper and mapping pH, relative turbidity, and temperature at nine predefined sampling points. It supports a hardware-free simulator and an ESP32-connected mode. The app implements the dark graphite and cyan design for desktop and phone layouts.
 
 ## Run on Windows
 
@@ -40,7 +40,7 @@ python tools/analyze.py AquaMapper_samples.csv analysis.html
 java -jar target/aquamapper-1.0.0.jar
 ```
 
-The integration suite starts the full application and checks movement timeout, late commands, fault handling, cancellation, repeat sampling, cached map updates, CSV, permissions, CSRF, and JWT revocation.
+The integration suite checks movement timeout, late commands, fault handling, cancellation, repeat sampling, cached map updates, CSV, permissions, CSRF, and JWT revocation. A loopback ESP32 stub exercises real-mode routing, telemetry, capture, and isolation from simulated sessions.
 
 ## Configuration
 
@@ -57,6 +57,8 @@ For phone access, run the server on your computer and connect the phone to the s
 
 Browser authentication uses a 30-minute JWT in an HttpOnly, SameSite=Strict cookie. HTTPS mode adds Secure. State-changing requests require CSRF protection, and sign-out revokes the JWT. The server rate-limits sign-in attempts. Caffeine caches derived map summaries. Live state, command responses, and private exports are served with `Cache-Control: no-store`.
 
-## Hardware phase
+## ESP32 mode
 
-This release is Simulation Mode. The Spring app, database, and browser run without an ESP32 or any sensors. Real-device integration requires a separately authenticated local connection and bench validation of the ESP32 watchdog, motor direction and sensor calibration. The simulator's control timeout is 650 ms.
+Start with the [ESP32 bench guide](docs/ESP32-bench.md). It covers firmware setup, the USB-only connection check, probe calibration and dry motor tests. Use the same dashboard in `esp32` mode after flashing the board. Hardware sessions and exports are separated from simulation sessions. CSV retains both the calibrated readings and raw analog millivolts.
+
+The [firmware](firmware/AquaMapper/AquaMapper.ino) is for a classic ESP32 with Arduino core 3.3.5. Motor output and sensor inputs start disabled in the [configuration](firmware/AquaMapper/config.h). The board enforces a 650 ms movement command lease even if the dashboard or Wi-Fi goes down.

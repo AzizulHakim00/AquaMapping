@@ -19,7 +19,7 @@
         <a href="#samples" data-view="samples">Sample Log</a>
     </nav>
     <div class="header-status">
-        <span class="mode">Simulation Mode</span>
+        <span class="mode" th:text="${hardwareMode ? 'ESP32 Mode' : 'Simulation Mode'}">Simulation Mode</span>
         <span class="connection" id="connection">Connecting</span>
         <a href="#settings" class="settings-link" data-view="settings" aria-label="Settings" title="Settings">⚙︎</a>
     </div>
@@ -127,7 +127,7 @@
                 <span id="page-number">Page 1</span>
                 <button type="button" class="secondary" id="next" disabled>Next</button>
             </div>
-            <p class="muted">All records in this app are from Simulation Mode.</p>
+            <p class="muted" th:text="${hardwareMode ? 'Showing samples from the ESP32.' : 'Showing simulated samples.'}"></p>
         </section>
     </section>
 
@@ -135,9 +135,14 @@
         <div class="page-title"><h1>Settings</h1></div>
         <div class="settings-panels">
             <section class="panel">
-                <h2>Simulator connection</h2>
+                <h2 th:text="${hardwareMode ? 'ESP32 connection' : 'Simulator connection'}">Simulator connection</h2>
                 <p id="last-reading" class="muted">Waiting for first reading.</p>
-                <form id="simulate">
+                <dl class="diagnostics" th:if="${hardwareMode}">
+                    <dt>pH probe at ADC</dt><dd id="ph-mv">—</dd>
+                    <dt>Turbidity probe at ADC</dt><dd id="turbidity-mv">—</dd>
+                    <dt>Motor driver</dt><dd id="driver-status">—</dd>
+                </dl>
+                <form id="simulate" th:unless="${hardwareMode}">
                     <fieldset th:disabled="${!operator}">
                         <legend>Test connection and sensor states</legend>
                         <label class="check"><input type="checkbox" name="disconnected"> Simulate connection loss</label>

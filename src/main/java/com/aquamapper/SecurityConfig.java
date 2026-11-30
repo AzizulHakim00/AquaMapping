@@ -258,12 +258,14 @@ class Accounts {
 class Pages {
     private final Accounts accounts;
     private final HttpSessionCsrfTokenRepository csrf;
-    private final Simulator simulator;
+    private final BoatController boat;
+    private final boolean hardwareMode;
 
-    Pages(Accounts accounts, HttpSessionCsrfTokenRepository csrf, Simulator simulator) {
+    Pages(Accounts accounts, HttpSessionCsrfTokenRepository csrf, BoatController boat, java.util.Optional<Esp32Link> hardware) {
         this.accounts = accounts;
         this.csrf = csrf;
-        this.simulator = simulator;
+        this.boat = boat;
+        this.hardwareMode = hardware.isPresent();
     }
 
     @GetMapping("/login")
@@ -297,13 +299,14 @@ class Pages {
     @GetMapping("/")
     String dashboard(@AuthenticationPrincipal Jwt jwt, Model model) {
         model.addAttribute("operator", jwt.getClaimAsStringList("roles").contains("OPERATOR"));
+        model.addAttribute("hardwareMode", hardwareMode);
         return "dashboard";
     }
 
     @PostMapping("/sign-out")
     String signOut(@AuthenticationPrincipal Jwt jwt, HttpServletRequest request, HttpServletResponse response) {
         accounts.revoke(jwt.getId());
-        simulator.userSignedOut(jwt.getId());
+        boat.userSignedOut(jwt.getId());
         if (request.getSession(false) != null) {
             request.getSession(false).invalidate();
         }

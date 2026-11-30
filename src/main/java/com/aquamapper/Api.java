@@ -18,41 +18,41 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api")
 class Api {
-    record Start(UUID id, Simulator.Direction direction, Integer power) {}
+    record Start(UUID id, BoatController.Direction direction, Integer power) {}
     record Stop(UUID id) {}
     record CaptureRequest(UUID id, UUID sessionId, String cell) {}
     record SessionRequest(String name) {}
     record Page(List<SampleStore.Sample> samples, boolean hasNext) {}
 
     private final SampleStore store;
-    private final Simulator simulator;
+    private final BoatController boat;
 
-    Api(SampleStore store, Simulator simulator) {
+    Api(SampleStore store, BoatController boat) {
         this.store = store;
-        this.simulator = simulator;
+        this.boat = boat;
     }
 
     @GetMapping("/state")
-    Simulator.State state() {
-        return simulator.state();
+    BoatController.State state() {
+        return boat.state();
     }
 
     @PostMapping("/drive/start")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void start(@AuthenticationPrincipal Jwt jwt, @RequestBody Start request) {
-        simulator.start(jwt.getId(), request.id(), request.direction(), request.power());
+        boat.start(jwt.getId(), request.id(), request.direction(), request.power());
     }
 
     @PostMapping("/drive/{id}/heartbeat")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void heartbeat(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        simulator.heartbeat(jwt.getId(), id);
+        boat.heartbeat(jwt.getId(), id);
     }
 
     @PostMapping("/drive/stop")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void stop(@RequestBody Stop request) {
-        simulator.stop(request.id());
+        boat.stop(request.id());
     }
 
     @GetMapping("/sessions")
@@ -68,19 +68,19 @@ class Api {
 
     @PostMapping("/capture")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    Simulator.Capture capture(@AuthenticationPrincipal Jwt jwt, @RequestBody CaptureRequest request) {
-        return simulator.capture(jwt.getId(), request.id(), request.sessionId(), request.cell());
+    BoatController.Capture capture(@AuthenticationPrincipal Jwt jwt, @RequestBody CaptureRequest request) {
+        return boat.capture(jwt.getId(), request.id(), request.sessionId(), request.cell());
     }
 
     @GetMapping("/capture/{id}")
-    Simulator.Capture captureStatus(@PathVariable UUID id) {
-        return simulator.status(id);
+    BoatController.Capture captureStatus(@PathVariable UUID id) {
+        return boat.status(id);
     }
 
     @PostMapping("/capture/{id}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void cancel(@PathVariable UUID id) {
-        simulator.cancel(id);
+        boat.cancel(id);
     }
 
     @GetMapping("/sessions/{id}/map/{metric}")
@@ -107,7 +107,8 @@ class Api {
         StringBuilder csv = new StringBuilder(
             "cell,epoch_utc_s,ph_adc_mv,turbidity_adc_mv,temperature_c,ph,relative_turbidity_index,source,sample_id\r\n");
         for (var sample : records) {
-            csv.append(sample.cell()).append(',').append(sample.capturedAt().getEpochSecond()).append(",,,")
+            csv.append(sample.cell()).append(',').append(sample.capturedAt().getEpochSecond()).append(',')
+                .append(number(sample.phMv())).append(',').append(number(sample.turbidityMv())).append(',')
                 .append(number(sample.temperature())).append(',').append(number(sample.ph())).append(',')
                 .append(number(sample.turbidity())).append(',').append(sample.source()).append(',')
                 .append(sample.id()).append("\r\n");
@@ -118,8 +119,8 @@ class Api {
     }
 
     @PostMapping("/simulator/faults")
-    Simulator.State faults(@RequestBody Simulator.Faults faults) {
-        return simulator.setFaults(faults);
+    BoatController.State faults(@RequestBody BoatController.Faults faults) {
+        return boat.setFaults(faults);
     }
 
     private String number(Double value) {

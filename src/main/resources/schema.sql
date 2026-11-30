@@ -5,9 +5,17 @@ CREATE TABLE IF NOT EXISTS sampling_sessions (
     revision BIGINT NOT NULL DEFAULT 0
 );
 
-MERGE INTO sampling_sessions (id, name, created_at)
-    KEY (id) VALUES ('00000000-0000-0000-0000-000000000001',
-                     'Training Tank', TIMESTAMP WITH TIME ZONE '2026-01-01 00:00:00+00');
+ALTER TABLE sampling_sessions ADD COLUMN IF NOT EXISTS source VARCHAR(20) NOT NULL DEFAULT 'SIMULATION';
+
+INSERT INTO sampling_sessions (id, name, created_at, source)
+SELECT '00000000-0000-0000-0000-000000000001', 'Training Tank',
+    TIMESTAMP WITH TIME ZONE '2026-01-01 00:00:00+00', 'SIMULATION'
+WHERE NOT EXISTS (SELECT 1 FROM sampling_sessions WHERE id = '00000000-0000-0000-0000-000000000001');
+
+INSERT INTO sampling_sessions (id, name, created_at, source)
+SELECT '00000000-0000-0000-0000-000000000002', 'Field Test',
+    TIMESTAMP WITH TIME ZONE '2026-01-01 00:00:00+00', 'ESP32'
+WHERE NOT EXISTS (SELECT 1 FROM sampling_sessions WHERE id = '00000000-0000-0000-0000-000000000002');
 
 CREATE TABLE IF NOT EXISTS samples (
     id UUID PRIMARY KEY,
@@ -19,5 +27,8 @@ CREATE TABLE IF NOT EXISTS samples (
     temperature DOUBLE PRECISION,
     source VARCHAR(20) NOT NULL
 );
+
+ALTER TABLE samples ADD COLUMN IF NOT EXISTS ph_adc_mv DOUBLE PRECISION;
+ALTER TABLE samples ADD COLUMN IF NOT EXISTS turbidity_adc_mv DOUBLE PRECISION;
 
 CREATE INDEX IF NOT EXISTS samples_session_time ON samples(session_id, captured_at DESC);
