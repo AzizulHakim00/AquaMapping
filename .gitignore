@@ -1,0 +1,10 @@
+target/
+data/
+.idea/
+.vscode/
+*.iml
+*.p12
+*.pem
+*.key
+.env
+__pycache__/

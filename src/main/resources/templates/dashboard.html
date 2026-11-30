@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="csrf-token" th:content="${_csrf.token}">
+    <meta name="csrf-header" th:content="${_csrf.headerName}">
+    <title>AquaMapper</title>
+    <link rel="stylesheet" th:href="@{/assets/app.css}">
+    <script type="module" th:src="@{/assets/app.js}"></script>
+</head>
+<body th:attr="data-operator=${operator}">
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+    <a class="brand" href="#monitor"><span class="wave" aria-hidden="true">≋</span> AquaMapper</a>
+    <nav aria-label="Main navigation">
+        <a href="#monitor" data-view="monitor" aria-current="page">Monitor</a>
+        <a href="#maps" data-view="maps">Maps</a>
+        <a href="#samples" data-view="samples">Sample Log</a>
+    </nav>
+    <div class="header-status">
+        <span class="mode">Simulation Mode</span>
+        <span class="connection" id="connection">Connecting</span>
+        <a href="#settings" class="settings-link" data-view="settings" aria-label="Settings" title="Settings">⚙︎</a>
+    </div>
+</header>
+<main id="content" tabindex="-1">
+    <p id="global-notice" class="notice" role="status" hidden></p>
+    <section id="monitor" class="view">
+        <div class="page-title">
+            <h1>Boat Monitor</h1>
+            <label class="session-field">Session <select class="session-select" aria-label="Sampling session"></select></label>
+        </div>
+        <div class="telemetry" aria-label="Live readings">
+            <div><span>pH</span><strong id="live-ph">—</strong></div>
+            <div><span>Relative turbidity</span><strong id="live-turbidity">—</strong></div>
+            <div><span>Water temp</span><strong id="live-temperature">—</strong></div>
+        </div>
+        <div class="monitor-panels">
+            <section class="panel sampling" aria-labelledby="grid-heading">
+                <div class="panel-title">
+                    <h2 id="grid-heading">Sampling grid</h2>
+                    <div id="metric-switch" class="segmented" aria-label="Map measurement">
+                        <button type="button" data-metric="ph" aria-pressed="true">pH</button>
+                        <button type="button" data-metric="turbidity" aria-pressed="false">Turbidity</button>
+                        <button type="button" data-metric="temperature" aria-pressed="false">Temp</button>
+                    </div>
+                </div>
+                <div class="grid" id="monitor-grid" aria-label="Select a sampling point"></div>
+                <div class="grid-footer">
+                    <span>Cell values are sample averages.</span>
+                    <span class="legend" id="monitor-legend"></span>
+                </div>
+            </section>
+            <section class="panel boat-controls" aria-labelledby="drive-heading">
+                <div class="panel-title">
+                    <h2 id="drive-heading">Boat controls</h2>
+                    <span class="motion-state" id="motion-state">Connecting</span>
+                </div>
+                <div class="drive-pad" aria-label="Hold to move. Release to stop.">
+                    <button type="button" data-direction="FORWARD" class="forward" disabled><span aria-hidden="true">↑</span>Forward</button>
+                    <button type="button" data-direction="LEFT" class="left" disabled><span aria-hidden="true">←</span>Left</button>
+                    <button type="button" id="stop" class="stop" disabled>STOP</button>
+                    <button type="button" data-direction="RIGHT" class="right" disabled><span aria-hidden="true">→</span>Right</button>
+                    <button type="button" data-direction="REVERSE" class="reverse" disabled><span aria-hidden="true">↓</span>Reverse</button>
+                </div>
+                <p class="control-help">Hold a direction to move. Release to stop.</p>
+                <label for="power" class="power-label">Motor power <output id="power-value" for="power">40%</output></label>
+                <input type="range" id="power" min="1" max="100" value="40" disabled>
+            </section>
+        </div>
+        <div class="capture-bar">
+            <div>
+                <strong id="selected-point">Choose a point</strong>
+                <p id="capture-status" role="status"></p>
+            </div>
+            <button class="secondary" id="cancel" type="button" hidden>Cancel capture</button>
+            <button class="primary" id="capture" type="button" disabled>Capture sample</button>
+        </div>
+    </section>
+
+    <section id="maps" class="view" hidden>
+        <div class="page-title">
+            <h1>Spatial Maps</h1>
+            <label class="session-field">Session <select class="session-select" aria-label="Sampling session"></select></label>
+        </div>
+        <p class="muted">Each cell shows the mean of available readings for that point.</p>
+        <div class="map-panels">
+            <section class="panel map-panel" data-map="ph">
+                <h2>pH</h2><div class="grid"></div><div class="legend"></div>
+            </section>
+            <section class="panel map-panel" data-map="turbidity">
+                <h2>Relative turbidity</h2><div class="grid"></div><div class="legend"></div>
+            </section>
+            <section class="panel map-panel" data-map="temperature">
+                <h2>Water temperature</h2><div class="grid"></div><div class="legend"></div>
+            </section>
+        </div>
+        <div id="map-detail" class="notice" role="status">Select a point to see its sample count.</div>
+    </section>
+
+    <section id="samples" class="view" hidden>
+        <div class="page-title">
+            <h1>Sample Log</h1>
+            <label class="session-field">Session <select class="session-select" aria-label="Sampling session"></select></label>
+        </div>
+        <section class="panel records">
+            <form id="filters" class="filters">
+                <label>Point <select name="cell" id="point-filter" aria-label="Point"><option value="">All points</option></select></label>
+                <label>From <input type="date" name="from"></label>
+                <label>Through <input type="date" name="to"></label>
+                <button type="submit" class="secondary">Apply filters</button>
+                <button type="reset" class="text-button">Reset</button>
+                <a class="primary export" id="export" href="#">Export CSV</a>
+            </form>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="Saved samples">
+                <table>
+                    <thead>
+                        <tr><th scope="col">Point</th><th scope="col">Captured in Dhaka time</th><th scope="col">pH</th>
+                            <th scope="col">Relative turbidity</th><th scope="col">Water temp</th><th scope="col">Status</th></tr>
+                    </thead>
+                    <tbody id="sample-rows"></tbody>
+                </table>
+            </div>
+            <div class="pagination">
+                <button type="button" class="secondary" id="previous" disabled>Previous</button>
+                <span id="page-number">Page 1</span>
+                <button type="button" class="secondary" id="next" disabled>Next</button>
+            </div>
+            <p class="muted">All records in this app are from Simulation Mode.</p>
+        </section>
+    </section>
+
+    <section id="settings" class="view" hidden>
+        <div class="page-title"><h1>Settings</h1></div>
+        <div class="settings-panels">
+            <section class="panel">
+                <h2>Simulator connection</h2>
+                <p id="last-reading" class="muted">Waiting for first reading.</p>
+                <form id="simulate">
+                    <fieldset th:disabled="${!operator}">
+                        <legend>Test connection and sensor states</legend>
+                        <label class="check"><input type="checkbox" name="disconnected"> Simulate connection loss</label>
+                        <label class="check"><input type="checkbox" name="missingPh"> Missing pH reading</label>
+                        <label class="check"><input type="checkbox" name="missingTurbidity"> Missing turbidity reading</label>
+                        <label class="check"><input type="checkbox" name="missingTemperature"> Missing temperature reading</label>
+                        <button class="secondary" type="submit">Apply simulator settings</button>
+                    </fieldset>
+                </form>
+            </section>
+            <section class="panel">
+                <h2>Sampling sessions</h2>
+                <label class="session-field">Active session <select class="session-select"></select></label>
+                <form id="new-session" th:if="${operator}">
+                    <label for="session-name">New session name</label>
+                    <div class="form-row"><input id="session-name" name="name" required maxlength="60">
+                        <button type="submit" class="secondary">Create session</button></div>
+                </form>
+            </section>
+        </div>
+        <section class="panel account">
+            <div><h2>Account</h2><p class="muted" th:text="${operator ? 'Operator' : 'Viewer · Read only'}"></p></div>
+            <form method="post" th:action="@{/sign-out}"><button type="submit" class="secondary">Sign out</button></form>
+        </section>
+    </section>
+</main>
+</body>
+</html>
