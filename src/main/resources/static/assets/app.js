@@ -298,7 +298,7 @@ function changeView() {
     }
     const next = ['monitor', 'maps', 'samples', 'settings'].includes(target) ? target : 'monitor';
     const viewChanged = next !== view;
-    if (view === 'monitor' && viewChanged) stopGesture();
+    if (view === 'monitor' && viewChanged && !gesture?.run) stopGesture();
     view = next;
     select('.view').forEach(section => { section.hidden = section.id !== view; });
     if (viewChanged) window.scrollTo(0, 0);
@@ -421,6 +421,33 @@ for (const button of select('[data-direction]')) {
         if (gesture?.pointerId === 'keyboard') stopGesture();
     });
 }
+const pondKeys = {
+    ArrowUp: 'FORWARD', ArrowDown: 'REVERSE', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT'
+};
+window.addEventListener('keydown', event => {
+    if (view !== 'monitor' || !state?.pond || !isOperator || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'Escape' && (gesture || continuousSurvey)) {
+        event.preventDefault();
+        stopContinuous('Continuous survey stopped.');
+        stopGesture(true);
+        return;
+    }
+    if (event.target instanceof HTMLElement && event.target.closest('input, select, textarea, [contenteditable], [role="textbox"]')) return;
+    const direction = pondKeys[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    if (event.repeat || gesture || continuousSurvey) return;
+    if (!document.querySelector('[data-direction="' + direction + '"]').disabled) {
+        startGesture(direction, event.key);
+    }
+});
+window.addEventListener('keyup', event => {
+    if (pondKeys[event.key] && gesture?.pointerId === event.key) {
+        event.preventDefault();
+        stopGesture();
+    }
+});
+
 get('pond-go').addEventListener('click', () => {
     if (point && state?.pond) startGesture(null, 'pond', point);
 });
