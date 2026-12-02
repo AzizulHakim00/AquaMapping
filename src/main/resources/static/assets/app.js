@@ -16,6 +16,9 @@ let point;
 let activeMetric = 'ph';
 let view = 'monitor';
 let state;
+const surveyRoute = ['D2', 'D1', 'C1', 'C2', 'C3', 'D3', 'D4', 'C4',
+    'B4', 'B3', 'B2', 'B1', 'A1', 'A2', 'A3', 'A4'];
+let continuousSurvey;
 let lastVersion;
 let gesture;
 let captureId;
@@ -119,11 +122,13 @@ function updateControls() {
     get('motion-state').textContent = !connected ? 'Disconnected' : capturing ? 'Capturing'
         : moving ? 'Moving' : driveEnabled ? 'Stopped' : 'Motors locked';
     for (const button of select('[data-direction]')) {
-        button.disabled = !isOperator || !connected || !driveEnabled || capturing;
+        button.disabled = !isOperator || !connected || !driveEnabled || capturing || Boolean(continuousSurvey);
         button.classList.toggle('active', direction === button.dataset.direction && connected);
     }
     get('pond-controls').hidden = !state?.pond;
-    get('pond-go').disabled = !isOperator || !connected || capturing || moving || !point;
+    get('pond-go').disabled = !isOperator || !connected || capturing || moving || !point || Boolean(continuousSurvey);
+    get('pond-survey').disabled = !isOperator || !connected || (!continuousSurvey && (capturing || moving || !session));
+    get('pond-survey').textContent = continuousSurvey ? 'Stop continuous survey' : 'Start continuous survey';
     if (state?.pond) {
         get('pond-position').textContent = state.pond.arrived
             ? '3D pond: arrived at ' + state.pond.arrived
@@ -133,10 +138,10 @@ function updateControls() {
     get('power').disabled = !isOperator || !connected || !driveEnabled || capturing || moving;
     const readingsAvailable = Object.keys(metrics).some(metric => Number.isFinite(state?.reading?.[metric]));
     get('capture').disabled = !isOperator || !connected || capturing || moving ||
-        !session || !point || !readingsAvailable;
+        !session || !point || !readingsAvailable || Boolean(continuousSurvey);
     get('cancel').hidden = !isOperator || !captureId;
     get('cancel').disabled = captureStarting;
-    for (const dropdown of select('.session-select')) dropdown.disabled = capturing;
+    for (const dropdown of select('.session-select')) dropdown.disabled = capturing || Boolean(continuousSurvey);
 }
 
 function buildGrid(grid, legend, summary, metric, selected, onSelect) {
@@ -180,7 +185,8 @@ function buildGrid(grid, legend, summary, metric, selected, onSelect) {
     legend.replaceChildren('Low ' + format(summary.min, metric), scale, 'High ' + format(summary.max, metric));
 }
 
-function choosePoint(cell) {
+function choosePoint(cell, surveyAction = false) {
+    if (continuousSurvey && !surveyAction) return;
     point = cell;
     get('selected-point').textContent = cell ? cell + ' selected' : 'Choose a point';
     if (!captureId) captureFeedback('');
@@ -307,24 +313,36 @@ function changeView() {
 async function poll() {
     try {
         const next = await api('/state');
-        if (!next.connected) stopGesture();
-        if (gesture?.target && next.pond?.arrivedMotion === gesture.id) {
+        if (!next.connected) {
+            stopContinuous('Survey stopped: simulator disconnected.', true);
             stopGesture();
-            notify('Arrived at ' + next.pond.arrived + '. Ready to sample.');
         }
+        const arrived = gesture?.target && next.pond?.arrivedMotion === gesture.id ? gesture : undefined;
         renderState(next);
+        if (arrived) {
+            stopGesture();
+            if (arrived.run && continuousSurvey === arrived.run) {
+                beginCapture(arrived.run);
+            } else if (!arrived.run) {
+                notify('Arrived at ' + next.pond.arrived + '. Ready to sample.');
+            }
+        }
         if (captureId && !captureStarting) {
             if (next.capture?.id === captureId) showCapture(next.capture);
             else {
                 try { showCapture(await api('/capture/' + captureId)); }
                 catch (error) {
-                    if (error.status === 404) resetCapture('Capture could not be confirmed. Try again.', true);
+                    if (error.status === 404) {
+                        stopContinuous('Survey stopped: capture could not be confirmed.', true);
+                        resetCapture('Capture could not be confirmed. Try again.', true);
+                    }
                 }
             }
         }
         if (lastVersion !== undefined && lastVersion !== next.sampleVersion) refreshView();
         lastVersion = next.sampleVersion;
     } catch {
+        stopContinuous('Survey stopped: connection unavailable.', true);
         stopGesture();
         renderState({ ...state, connected: false, direction: null, moving: false, driveEnabled: false });
     } finally {
@@ -332,9 +350,9 @@ async function poll() {
     }
 }
 
-async function startGesture(direction, pointerId, target) {
+async function startGesture(direction, pointerId, target, run) {
     if (gesture || !isOperator || !state?.connected) return;
-    const current = { id: crypto.randomUUID(), direction, pointerId, target };
+    const current = { id: crypto.randomUUID(), direction, pointerId, target, run };
     gesture = current;
     updateControls();
     try {
@@ -345,6 +363,7 @@ async function startGesture(direction, pointerId, target) {
     } catch (error) {
         if (gesture === current) {
             stopGesture();
+            if (current.run) stopContinuous(error.message, true);
             notify(error.message, true);
         }
     }
@@ -358,6 +377,7 @@ async function heartbeat(current) {
     } catch (error) {
         if (gesture === current) {
             stopGesture();
+            if (current.run) stopContinuous(error.message, true);
             notify(error.message, true);
         }
     }
@@ -404,10 +424,47 @@ for (const button of select('[data-direction]')) {
 get('pond-go').addEventListener('click', () => {
     if (point && state?.pond) startGesture(null, 'pond', point);
 });
-get('stop').addEventListener('click', () => stopGesture(true));
-window.addEventListener('blur', () => stopGesture());
-window.addEventListener('pagehide', () => stopGesture());
-document.addEventListener('visibilitychange', () => { if (document.hidden) stopGesture(); });
+function stopContinuous(message, error = false) {
+    const run = continuousSurvey;
+    if (!run) return;
+    continuousSurvey = undefined;
+    clearTimeout(run.timer);
+    if (gesture?.run === run) stopGesture();
+    if (run.capture && !captureStarting) {
+        post('/capture/' + run.capture + '/cancel', {}, true).catch(() => {});
+    }
+    get('pond-survey-status').textContent = message;
+    if (error) notify(message, true);
+    updateControls();
+}
+
+function nextSurveyPoint(run) {
+    if (continuousSurvey !== run) return;
+    const cell = surveyRoute[run.index];
+    choosePoint(cell, true);
+    get('pond-survey-status').textContent = 'Pass ' + run.pass + ' · Navigating to ' + cell;
+    startGesture(null, 'survey', cell, run);
+}
+
+get('pond-survey').addEventListener('click', () => {
+    if (continuousSurvey) {
+        stopContinuous('Continuous survey stopped.');
+    } else if (isOperator && state?.pond && state.connected && session) {
+        continuousSurvey = {index: 0, pass: 1};
+        nextSurveyPoint(continuousSurvey);
+    }
+});
+get('stop').addEventListener('click', () => {
+    stopContinuous('Continuous survey stopped.');
+    stopGesture(true);
+});
+function leaveControls() {
+    stopContinuous('Survey stopped when the dashboard lost focus.');
+    stopGesture();
+}
+window.addEventListener('blur', leaveControls);
+window.addEventListener('pagehide', leaveControls);
+document.addEventListener('visibilitychange', () => { if (document.hidden) leaveControls(); });
 get('power').addEventListener('input', event => { get('power-value').value = event.target.value + '%'; });
 
 function resetCapture(message, error) {
@@ -418,25 +475,56 @@ function resetCapture(message, error) {
 
 function showCapture(capture) {
     if (!capture || capture.id !== captureId) return;
-    if (capture.status === 'PENDING') captureFeedback(capture.message);
-    else resetCapture(capture.message, capture.status === 'FAILED');
+    if (capture.status === 'PENDING') {
+        captureFeedback(capture.message);
+        return;
+    }
+    const run = continuousSurvey;
+    resetCapture(capture.message, capture.status === 'FAILED');
+    if (!run || run.capture !== capture.id) return;
+    run.capture = undefined;
+    if (capture.status !== 'SAVED') {
+        stopContinuous(capture.message, capture.status === 'FAILED');
+        return;
+    }
+    run.index += 1;
+    let wait = 550;
+    if (run.index === surveyRoute.length) {
+        get('pond-survey-status').textContent = 'Pass ' + run.pass + ' saved. Next pass starts in 6 seconds.';
+        run.index = 0;
+        run.pass += 1;
+        wait = 6000;
+    }
+    run.timer = setTimeout(() => nextSurveyPoint(run), wait);
 }
 
-get('capture').addEventListener('click', async () => {
-    captureId = crypto.randomUUID();
+async function beginCapture(run) {
+    const id = crypto.randomUUID();
+    captureId = id;
+    if (run) {
+        run.capture = id;
+        get('pond-survey-status').textContent = 'Pass ' + run.pass + ' · Collecting at ' + point;
+    }
     captureStarting = true;
     captureFeedback('Starting capture…');
     updateControls();
     try {
-        showCapture(await post('/capture', { id: captureId, sessionId: session, cell: point }));
+        showCapture(await post('/capture', { id, sessionId: session, cell: point }));
     } catch (error) {
         if (error.status === 0) captureFeedback('Checking whether the capture started…');
-        else resetCapture(error.message, true);
+        else {
+            if (run && continuousSurvey === run) stopContinuous(error.message, true);
+            resetCapture(error.message, true);
+        }
     } finally {
         captureStarting = false;
+        if (run && continuousSurvey !== run && captureId === id) {
+            post('/capture/' + id + '/cancel', {}, true).catch(() => {});
+        }
         updateControls();
     }
-});
+}
+get('capture').addEventListener('click', () => beginCapture());
 get('cancel').addEventListener('click', async () => {
     try {
         await post('/capture/' + captureId + '/cancel', {});
