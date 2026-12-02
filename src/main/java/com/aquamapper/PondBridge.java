@@ -14,14 +14,14 @@ final class PondBridge {
     private static final Logger log = LoggerFactory.getLogger(PondBridge.class);
     private static final double SPEED = 3.6;
     private static final double TURN = 1.75;
-    private static final double LIMIT = 6.95;
+    private static final double LIMIT = 10.5;
     private static final double CAPTURE_RADIUS = 1.45;
     private final Path file;
     private final UUID instance = UUID.randomUUID();
     private long lastTick = System.nanoTime();
     private boolean reportedFailure;
-    double x, z = 6.8, heading, throttle, steering;
-    int selected = 7;
+    double x = -2.5, z = 9.3, heading, throttle, steering;
+    int selected = 13;
     String arrived;
 
     record Status(String point, String arrived, UUID arrivedMotion, double distance) {}
@@ -34,8 +34,8 @@ final class PondBridge {
         return new Status(SampleStore.CELLS.get(selected), arrived, arrivedMotion, distance(selected));
     }
 
-    static double x(int cell) { return (cell % 3 - 1) * 5.0; }
-    static double z(int cell) { return (cell / 3 - 1) * 5.0; }
+    static double x(int cell) { return (cell % 4 - 1.5) * 5.0; }
+    static double z(int cell) { return (cell / 4 - 1.5) * 5.0; }
 
     double distance(int cell) {
         return Math.hypot(x - x(cell), z - z(cell));
@@ -45,7 +45,7 @@ final class PondBridge {
 
     SampleStore.Reading sensors(BoatController.Faults faults, int variation) {
         // A continuous field across the pond, sampled at the simulated probe location.
-        double gradient = (Math.clamp(z / 5, -1, 1) + 1) * 3 + Math.clamp(x / 5, -1, 1) + 1;
+        double gradient = (Math.clamp(z / 5, -1.5, 1.5) + 1.5) * 4 + Math.clamp(x / 5, -1.5, 1.5) + 1.5;
         int jitter = Math.floorMod(variation, 13) - 6;
         return new SampleStore.Reading(
             faults.missingPh() ? null : rounded((730 + 2 * gradient + jitter) / 100),
@@ -90,7 +90,7 @@ final class PondBridge {
     void publish(boolean connected, double remaining, BoatController.Capture capture, SampleStore.Reading reading, long samples) {
         if (reading == null || !connected) reading = new SampleStore.Reading(null, null, null, null, null);
         String data = String.format(Locale.ROOT,
-            "AQUAMAPPER_POND_1 %d %s %d %.5f %.5f %.5f %.4f %.4f %d %.4f %s %s %.3f %.3f %.3f %d%n",
+            "AQUAMAPPER_POND_2 %d %s %d %.5f %.5f %.5f %.4f %.4f %d %.4f %s %s %.3f %.3f %.3f %d%n",
             System.currentTimeMillis(), instance, connected ? 1 : 0,
             x, z, heading, throttle, steering, selected, remaining,
             capture == null ? "-" : capture.id(), capture == null ? "-" : capture.status(),

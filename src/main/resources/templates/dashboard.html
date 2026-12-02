@@ -9,7 +9,7 @@
     <link rel="stylesheet" th:href="@{/assets/app.css}">
     <script type="module" th:src="@{/assets/app.js}"></script>
 </head>
-<body th:attr="data-operator=${operator}">
+<body th:attr="data-operator=${operator},data-hardware=${hardwareMode}">
 <a class="skip" href="#content">Skip to content</a>
 <header class="topbar">
     <a class="brand" href="#monitor"><span class="wave" aria-hidden="true">≋</span> AquaMapper</a>

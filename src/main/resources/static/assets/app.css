@@ -71,7 +71,8 @@ main { width: min(1240px, calc(100% - 2rem)); margin: 1.3rem auto 2rem; }
 .segmented button { border: 0; border-radius: 0; background: transparent; min-height: 38px; font-size: .91rem; }
 .segmented button + button { border-left: 1px solid var(--edge); }
 .segmented button[aria-pressed=true] { background: var(--accent); color: #092323; font-weight: 720; }
-.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--edge); }
+body[data-hardware="true"] .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--edge); }
 .cell {
     display: grid; grid-template-rows: auto 1fr auto; align-items: start; min-height: clamp(95px, 13vw, 128px);
     border: 0; border-radius: 0; border-right: 1px solid var(--edge); border-bottom: 1px solid var(--edge); text-align: left;

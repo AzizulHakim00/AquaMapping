@@ -25,8 +25,10 @@ import org.springframework.web.server.ResponseStatusException;
 @Repository
 class SampleStore {
     static final ZoneId DISPLAY_ZONE = ZoneId.of("Asia/Dhaka");
-    static final List<String> CELLS = IntStream.range(0, 9)
+    static final List<String> HARDWARE_CELLS = IntStream.range(0, 9)
         .mapToObj(i -> "%c%d".formatted('A' + i / 3, i % 3 + 1)).toList();
+    static final List<String> CELLS = IntStream.range(0, 16)
+        .mapToObj(i -> "%c%d".formatted('A' + i / 4, i % 4 + 1)).toList();
     private static final RowMapper<Sample> SAMPLE_ROW = (rs, row) -> new Sample(
         rs.getObject("id", UUID.class), rs.getObject("session_id", UUID.class), rs.getString("cell"),
         rs.getObject("captured_at", OffsetDateTime.class).toInstant(),
@@ -60,7 +62,7 @@ class SampleStore {
     record Filter(String cell, LocalDate from, LocalDate to) {
         Filter {
             if (cell != null && !CELLS.contains(cell)) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select a point from A1 to C3.");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select a valid sampling point.");
             }
             if (from != null && to != null && to.isBefore(from)) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The end date must be on or after the start date.");
@@ -137,7 +139,7 @@ class SampleStore {
         Map<String, Cell> cells = db.query(sql, (rs, row) -> new Cell(rs.getString(1),
             rs.getObject(2, Double.class), rs.getLong(3), rs.getLong(4)), key.session())
             .stream().collect(Collectors.toMap(Cell::cell, cell -> cell));
-        List<Cell> ordered = CELLS.stream().map(cell -> cells.getOrDefault(cell, new Cell(cell, null, 0, 0))).toList();
+        List<Cell> ordered = (source.equals("ESP32") ? HARDWARE_CELLS : CELLS).stream().map(cell -> cells.getOrDefault(cell, new Cell(cell, null, 0, 0))).toList();
         var means = ordered.stream().map(Cell::mean).filter(java.util.Objects::nonNull).toList();
         return new Summary(ordered, means.stream().min(Double::compare).orElse(null),
             means.stream().max(Double::compare).orElse(null));

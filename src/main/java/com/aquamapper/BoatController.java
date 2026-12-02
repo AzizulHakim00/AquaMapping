@@ -86,7 +86,7 @@ class BoatController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a direction and a motor power from 1 to 100%.");
         }
         if (target != null && (pond == null || !SampleStore.CELLS.contains(target) || power < 20)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pond navigation requires a point from A1 to C3 and at least 20% power.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pond navigation requires a point from A1 to D4 and at least 20% power.");
         }
         tick();
         Esp32Link.Frame frame = requireConnection();
@@ -181,8 +181,8 @@ class BoatController {
 
     synchronized Capture capture(String login, UUID id, UUID session, String cell) {
         requireActiveLogin(login);
-        if (id == null || session == null || !SampleStore.CELLS.contains(cell == null ? "" : cell)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a session and a point from A1 to C3.");
+        if (id == null || session == null || !(link == null ? SampleStore.CELLS : SampleStore.HARDWARE_CELLS).contains(cell == null ? "" : cell)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a session and a valid sampling point.");
         }
         tick();
         SampleStore.Sample existing = store.find(id);
@@ -310,7 +310,7 @@ class BoatController {
         } else if (now - pending.settleUntil() >= 0) {
             Capture request = pending.capture();
             int variation = request.id().hashCode();
-            var measured = pond == null ? measure(SampleStore.CELLS.indexOf(request.cell()), variation)
+            var measured = pond == null ? measure(sampleIndex(request.cell()), variation)
                 : pond.sensors(faults, variation);
             if (pond != null) {
                 reading = measured;
@@ -413,7 +413,12 @@ class BoatController {
     private void refreshReading() {
         lastReading = Instant.now();
         int variation = (int) lastReading.getEpochSecond();
-        reading = pond == null ? measure(4, variation) : pond.sensors(faults, variation);
+        reading = pond == null ? measure(sampleIndex("B2"), variation) : pond.sensors(faults, variation);
+    }
+
+    private int sampleIndex(String cell) {
+        int legacy = SampleStore.HARDWARE_CELLS.indexOf(cell);
+        return legacy >= 0 ? legacy : 9 + (cell.charAt(0) == 'D' ? 3 + cell.charAt(1) - '1' : cell.charAt(0) - 'A');
     }
 
     private SampleStore.Reading measure(int cell, int variation) {

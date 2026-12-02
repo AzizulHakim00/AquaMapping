@@ -1,6 +1,6 @@
 # AquaMapper
 
-A local web app for operating AquaMapper and mapping pH, relative turbidity, and temperature at nine predefined sampling points. It supports a hardware-free simulator and an ESP32-connected mode. The app implements the dark graphite and cyan design for desktop and phone layouts.
+A local web app for operating AquaMapper and mapping pH, relative turbidity, and temperature at predefined sampling points. It supports a hardware-free simulator and an ESP32-connected mode. The app implements the dark graphite and cyan design for desktop and phone layouts.
 
 ## Run on Windows
 
@@ -21,7 +21,7 @@ On macOS or Linux, run `./mvnw spring-boot:run`. The Maven Wrapper downloads Mav
 
 1. Sign in as the operator. The default session is **Training Tank**. You can create another from **Settings**.
 2. Press and hold a direction to drive. Release to stop, or press **STOP**.
-3. In the sampling grid, choose a point from `A1` to `C3` and select **Capture sample**. The simulator takes about 1.4 seconds. You can cancel while a capture is in progress.
+3. In the sampling grid, choose a point from `A1` to `D4` in simulation mode or `A1` to `C3` in ESP32 mode and select **Capture sample**. The simulator takes about 1.4 seconds. You can cancel while a capture is in progress.
 4. The sampling grid and **Maps** show cell averages and valid reading counts. Use **Sample Log** to filter by point or date and export the matching records as CSV. The UI shows Dhaka time. CSV timestamps are Unix seconds in UTC.
 5. In **Settings**, enable a missing reading or disconnect the simulator to practice handling unavailable data. Clear the setting to restore normal readings.
 
@@ -67,4 +67,4 @@ The [firmware](firmware/AquaMapper/AquaMapper.ino) is for a classic ESP32 with A
 
 With the [AquaMapper 3D desktop app](https://github.com/AzizulHakim00/OpengL_Auqamap), set `AQUAMAPPER_POND_FRAME` to a writable local file path before starting the web server in simulation mode. Start the desktop app on the same computer with `--dashboard` and that path. Leave the variable unset for the regular simulator. ESP32 mode does not use the pond feed.
 
-From Boat Monitor, select a point and click **Pilot to selected point**, or use the direction controls. The boat stops at the destination. Use **Capture sample** after arrival to lower the probes and record the simulated readings from that location in the current session. **STOP** cancels navigation, and the existing movement lease also stops it if the browser loses focus or disconnects. The desktop display uses the same pose, actuator inputs, capture progress, and readings as the website.
+The pond and web simulator both use the 16-point A1–D4 grid. Existing records remain available. From Boat Monitor, select a point and click **Pilot to selected point**, or use the direction controls. The boat stops at the destination. Use **Capture sample** after arrival to lower the probes and record the simulated readings from that location in the current session. **STOP** cancels navigation, and the existing movement lease also stops it if the browser loses focus or disconnects. The desktop display uses the same pose, actuator inputs, capture progress, and readings as the website.

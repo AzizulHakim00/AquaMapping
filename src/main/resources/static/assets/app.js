@@ -3,7 +3,9 @@ const select = selector => [...document.querySelectorAll(selector)];
 const isOperator = document.body.dataset.operator === 'true';
 const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
 const csrfHeader = document.querySelector('meta[name="csrf-header"]').content;
-const cells = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3'];
+const rows = document.body.dataset.hardware === 'true' ? 3 : 4;
+const cells = Array.from({ length: rows * rows }, (_, i) =>
+    String.fromCharCode(65 + Math.floor(i / rows)) + (i % rows + 1));
 const metrics = { ph: 'pH', turbidity: 'Relative turbidity', temperature: 'Water temperature' };
 const timestamp = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Dhaka', dateStyle: 'medium', timeStyle: 'medium'
