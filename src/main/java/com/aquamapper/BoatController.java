@@ -12,6 +12,7 @@ import java.util.function.Function;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -29,17 +30,19 @@ class BoatController {
     enum Direction { FORWARD, REVERSE, LEFT, RIGHT }
 
     record Faults(boolean disconnected, boolean missingPh, boolean missingTurbidity, boolean missingTemperature) {}
-    record Motion(UUID id, String loginId, Direction direction, int power, long expires, String boot) {}
+    record Motion(UUID id, String loginId, Direction direction, int power, long expires, String boot, Integer target) {}
     record Capture(UUID id, UUID sessionId, String cell, String status, String message) {}
     record Pending(Capture capture, String loginId, long settleUntil, String boot, long sequence,
                    List<SampleStore.Reading> readings) {}
     record State(boolean connected, Instant lastReadingAt, SampleStore.Reading reading,
                  Direction direction, int motorPower, Capture capture, Faults faults, long sampleVersion,
-                 boolean moving, boolean driveEnabled) {}
+                 boolean moving, boolean driveEnabled, PondBridge.Status pond) {}
 
     private final SampleStore store;
     private final Accounts accounts;
     private final Esp32Link link;
+    private final PondBridge pond;
+    private Motion arrivedMotion;
     private final Cache<UUID, Boolean> closedMotions = Caffeine.newBuilder()
         .maximumSize(5000).expireAfterWrite(Duration.ofMinutes(10)).build();
     private final Cache<UUID, Capture> completedCaptures = Caffeine.newBuilder()
@@ -52,10 +55,12 @@ class BoatController {
     private Instant lastReading;
     private SampleStore.Reading reading;
 
-    BoatController(SampleStore store, Accounts accounts, Optional<Esp32Link> hardware) {
+    BoatController(SampleStore store, Accounts accounts, Optional<Esp32Link> hardware,
+                   @Value("${aquamapper.pond-frame:}") String pondFrame) {
         this.store = store;
         this.accounts = accounts;
         this.link = hardware.orElse(null);
+        pond = link == null && !pondFrame.isBlank() ? new PondBridge(pondFrame) : null;
         refreshReading();
     }
 
@@ -67,13 +72,21 @@ class BoatController {
             link == null ? reading : frame == null ? null : frame.reading(),
             motion == null ? null : motion.direction(), motion == null ? 0 : motion.power(), latest,
             link == null ? faults : null, sampleVersion,
-            motion != null || (frame != null && frame.moving()), link == null || (frame != null && frame.driveEnabled()));
+            motion != null || (frame != null && frame.moving()), link == null || (frame != null && frame.driveEnabled()),
+            pond == null ? null : pond.status(arrivedMotion == null ? null : arrivedMotion.id()));
     }
 
-    synchronized void start(String login, UUID id, Direction direction, Integer power) {
+    void start(String login, UUID id, Direction direction, Integer power) {
+        start(login, id, direction, power, null);
+    }
+
+    synchronized void start(String login, UUID id, Direction direction, Integer power, String target) {
         requireActiveLogin(login);
-        if (id == null || direction == null || power == null || power < 1 || power > 100) {
+        if (id == null || (direction == null) == (target == null) || power == null || power < 1 || power > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a direction and a motor power from 1 to 100%.");
+        }
+        if (target != null && (pond == null || !SampleStore.CELLS.contains(target) || power < 20)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pond navigation requires a point from A1 to C3 and at least 20% power.");
         }
         tick();
         Esp32Link.Frame frame = requireConnection();
@@ -95,13 +108,20 @@ class BoatController {
                 throw failure;
             }
         }
-        motion = new Motion(id, login, direction, power, System.nanoTime() + WATCHDOG, boot);
+        Integer cell = target == null ? null : SampleStore.CELLS.indexOf(target);
+        if (pond != null) {
+            pond.arrived = null;
+            arrivedMotion = null;
+            if (cell != null) pond.selected = cell;
+        }
+        motion = new Motion(id, login, direction, power, System.nanoTime() + WATCHDOG, boot, cell);
     }
 
     synchronized void heartbeat(String login, UUID id) {
         requireActiveLogin(login);
         tick();
         Esp32Link.Frame frame = requireConnection();
+        if (arrivedMotion != null && arrivedMotion.id().equals(id) && arrivedMotion.loginId().equals(login)) return;
         if (motion == null || !motion.id().equals(id) || !motion.loginId().equals(login)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Movement stopped. Hold a direction to move again.");
         }
@@ -117,10 +137,11 @@ class BoatController {
                 throw failure;
             }
         }
-        motion = new Motion(id, login, motion.direction(), motion.power(), System.nanoTime() + WATCHDOG, motion.boot());
+        motion = new Motion(id, login, motion.direction(), motion.power(), System.nanoTime() + WATCHDOG, motion.boot(), motion.target());
     }
 
     synchronized void stop(UUID id) {
+        if (pond != null) tick();
         boolean matches = motion != null && motion.id().equals(id);
         if (id == null || matches) {
             forgetMotion();
@@ -179,6 +200,12 @@ class BoatController {
         store.requireSession(session);
         if (motion != null || pending != null || (frame != null && frame.moving())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Stop the boat and finish any current capture first.");
+        }
+        if (pond != null) {
+            pond.selected = SampleStore.CELLS.indexOf(cell);
+            if (!pond.inRange(pond.selected)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Pilot to " + cell + " before collecting a sample.");
+            }
         }
         if (!hasMeasurement(frame == null ? reading : frame.reading())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "All sensor readings are unavailable.");
@@ -248,12 +275,25 @@ class BoatController {
     }
 
     @Scheduled(fixedDelay = 75)
+    synchronized void updateSimulation() {
+        tick();
+        if (pond != null) {
+            double remaining = pending == null ? 0 :
+                Math.max(0, (pending.settleUntil() - System.nanoTime()) / 1.0e9);
+            pond.publish(!faults.disconnected(), remaining, latest, reading, sampleVersion);
+        }
+    }
+
     synchronized void tick() {
         long now = System.nanoTime();
         Esp32Link.Frame frame = link == null ? null : link.frame();
         if (motion != null && (now - motion.expires() >= 0 || !accounts.isActive(motion.loginId()) ||
             (link != null && (frame == null || !frame.boot().equals(motion.boot()))))) {
             stopMotion();
+        }
+        if (pond != null && pond.advance(now, motion)) {
+            arrivedMotion = motion;
+            forgetMotion();
         }
         if (link == null && !faults.disconnected() && Instant.now().isAfter(lastReading.plusSeconds(1))) {
             refreshReading();
@@ -269,7 +309,14 @@ class BoatController {
             advanceHardwareCapture(frame, now);
         } else if (now - pending.settleUntil() >= 0) {
             Capture request = pending.capture();
-            commitCapture(measure(SampleStore.CELLS.indexOf(request.cell()), request.id().hashCode()), "SIMULATION");
+            int variation = request.id().hashCode();
+            var measured = pond == null ? measure(SampleStore.CELLS.indexOf(request.cell()), variation)
+                : pond.sensors(faults, variation);
+            if (pond != null) {
+                reading = measured;
+                lastReading = Instant.now();
+            }
+            commitCapture(measured, "SIMULATION");
         }
     }
 
@@ -365,7 +412,8 @@ class BoatController {
 
     private void refreshReading() {
         lastReading = Instant.now();
-        reading = measure(4, (int) lastReading.getEpochSecond());
+        int variation = (int) lastReading.getEpochSecond();
+        reading = pond == null ? measure(4, variation) : pond.sensors(faults, variation);
     }
 
     private SampleStore.Reading measure(int cell, int variation) {

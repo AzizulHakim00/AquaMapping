@@ -62,3 +62,9 @@ Browser authentication uses a 30-minute JWT in an HttpOnly, SameSite=Strict cook
 Start with the [ESP32 bench guide](docs/ESP32-bench.md). It covers firmware setup, the USB-only connection check, probe calibration and dry motor tests. Use the same dashboard in `esp32` mode after flashing the board. Hardware sessions and exports are separated from simulation sessions. CSV retains both the calibrated readings and raw analog millivolts.
 
 The [firmware](firmware/AquaMapper/AquaMapper.ino) is for a classic ESP32 with Arduino core 3.3.5. Motor output and sensor inputs start disabled in the [configuration](firmware/AquaMapper/config.h). The board enforces a 650 ms movement command lease even if the dashboard or Wi-Fi goes down.
+
+## Clearwater Pond 3D desktop display
+
+With the [AquaMapper 3D desktop app](https://github.com/AzizulHakim00/OpengL_Auqamap), set `AQUAMAPPER_POND_FRAME` to a writable local file path before starting the web server in simulation mode. Start the desktop app on the same computer with `--dashboard` and that path. Leave the variable unset for the regular simulator. ESP32 mode does not use the pond feed.
+
+From Boat Monitor, select a point and click **Pilot to selected point**, or use the direction controls. The boat stops at the destination. Use **Capture sample** after arrival to lower the probes and record the simulated readings from that location in the current session. **STOP** cancels navigation, and the existing movement lease also stops it if the browser loses focus or disconnects. The desktop display uses the same pose, actuator inputs, capture progress, and readings as the website.

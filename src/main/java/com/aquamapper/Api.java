@@ -18,7 +18,7 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api")
 class Api {
-    record Start(UUID id, BoatController.Direction direction, Integer power) {}
+    record Start(UUID id, BoatController.Direction direction, Integer power, String target) {}
     record Stop(UUID id) {}
     record CaptureRequest(UUID id, UUID sessionId, String cell) {}
     record SessionRequest(String name) {}
@@ -40,7 +40,7 @@ class Api {
     @PostMapping("/drive/start")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void start(@AuthenticationPrincipal Jwt jwt, @RequestBody Start request) {
-        boat.start(jwt.getId(), request.id(), request.direction(), request.power());
+        boat.start(jwt.getId(), request.id(), request.direction(), request.power(), request.target());
     }
 
     @PostMapping("/drive/{id}/heartbeat")

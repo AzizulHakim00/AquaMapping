@@ -112,13 +112,20 @@ function updateControls() {
     const capturing = state?.capture?.status === 'PENDING' || captureStarting || Boolean(captureId);
     const connected = state?.connected === true;
     const direction = gesture?.direction || state?.direction;
-    const moving = Boolean(direction || state?.moving);
+    const moving = Boolean(gesture || state?.moving);
     const driveEnabled = state?.driveEnabled === true;
     get('motion-state').textContent = !connected ? 'Disconnected' : capturing ? 'Capturing'
         : moving ? 'Moving' : driveEnabled ? 'Stopped' : 'Motors locked';
     for (const button of select('[data-direction]')) {
         button.disabled = !isOperator || !connected || !driveEnabled || capturing;
         button.classList.toggle('active', direction === button.dataset.direction && connected);
+    }
+    get('pond-controls').hidden = !state?.pond;
+    get('pond-go').disabled = !isOperator || !connected || capturing || moving || !point;
+    if (state?.pond) {
+        get('pond-position').textContent = state.pond.arrived
+            ? '3D pond: arrived at ' + state.pond.arrived
+            : '3D pond: ' + state.pond.distance.toFixed(1) + ' m from ' + state.pond.point;
     }
     get('stop').disabled = !isOperator || !connected;
     get('power').disabled = !isOperator || !connected || !driveEnabled || capturing || moving;
@@ -299,6 +306,10 @@ async function poll() {
     try {
         const next = await api('/state');
         if (!next.connected) stopGesture();
+        if (gesture?.target && next.pond?.arrivedMotion === gesture.id) {
+            stopGesture();
+            notify('Arrived at ' + next.pond.arrived + '. Ready to sample.');
+        }
         renderState(next);
         if (captureId && !captureStarting) {
             if (next.capture?.id === captureId) showCapture(next.capture);
@@ -319,13 +330,15 @@ async function poll() {
     }
 }
 
-async function startGesture(direction, pointerId) {
+async function startGesture(direction, pointerId, target) {
     if (gesture || !isOperator || !state?.connected) return;
-    const current = { id: crypto.randomUUID(), direction, pointerId };
+    const current = { id: crypto.randomUUID(), direction, pointerId, target };
     gesture = current;
     updateControls();
     try {
-        await post('/drive/start', { id: current.id, direction, power: Number(get('power').value) });
+        notify('');
+        const power = Number(get('power').value);
+        await post('/drive/start', { id: current.id, direction, target, power: target ? Math.max(20, power) : power });
         if (gesture === current) current.timer = setTimeout(() => heartbeat(current), 150);
     } catch (error) {
         if (gesture === current) {
@@ -386,6 +399,9 @@ for (const button of select('[data-direction]')) {
         if (gesture?.pointerId === 'keyboard') stopGesture();
     });
 }
+get('pond-go').addEventListener('click', () => {
+    if (point && state?.pond) startGesture(null, 'pond', point);
+});
 get('stop').addEventListener('click', () => stopGesture(true));
 window.addEventListener('blur', () => stopGesture());
 window.addEventListener('pagehide', () => stopGesture());
